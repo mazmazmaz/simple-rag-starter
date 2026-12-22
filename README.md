@@ -2,23 +2,31 @@
 
 A minimal Retrieval-Augmented Generation (RAG) app using the OpenAI API.
 
+## Two ways to run it
+
+### 1. Terminal version
+```bash
+python simple_rag.py
+```
+
+### 2. Streamlit UI (recommended)
+```bash
+streamlit run streamlit_rag.py
+```
+Then open the URL shown in your terminal (usually http://localhost:8501).
+
 ## Setup
 
 1. Install dependencies:
    ```bash
-   pip install openai python-dotenv
+   pip install openai python-dotenv streamlit
    ```
 
-2. Create a `.env` file in the same folder:
+2. Create a `.env` file:
    ```
    OPENAI_API_KEY=sk-your-key-here
    ```
-   (Or copy `.env.example` and fill it in)
-
-3. Run the app:
-   ```bash
-   python simple_rag.py
-   ```
+   (Copy from `.env.example` and fill in your key)
 
 ## What it does
 
@@ -32,10 +40,9 @@ A minimal Retrieval-Augmented Generation (RAG) app using the OpenAI API.
 - Replace the sample documents with real files (PDFs, Markdown, etc.)
 - Add proper chunking for longer documents
 - Use a vector database (Chroma, FAISS, Pinecone, etc.)
-- Add a simple UI with Streamlit
 - Experiment with different embedding models or retrieval strategies
 
-## Security notes (relevant to AI security roles)
+## Security notes
 
 - This starter trusts the documents completely. In production, think about document sanitization and indirect prompt injection.
 - API keys should never be committed to git.
