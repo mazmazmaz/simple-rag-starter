@@ -1,41 +1,32 @@
-# Simple RAG Application Starter
+# RAG Reference Tool
 
-A minimal Retrieval-Augmented Generation (RAG) app using the OpenAI API.
+An improved Retrieval-Augmented Generation app designed as a personal reference lookup tool.
 
-## Streamlit UI (recommended)
+## Features
+
+- **Chunking** — Long documents are split into overlapping chunks for better retrieval
+- **Hybrid search** — Combines vector similarity + keyword matching
+- **Re-ranking** — LLM re-ranks retrieved chunks for relevance
+- **Conversation memory** — Remembers recent questions in the session
+- **Document filtering** — Choose which documents to search
+- **Source highlighting** — Shows the exact chunk used
+- **Summaries** — Generate overview of loaded documents
+- **Export answers** — Download answer + sources as Markdown
+- **Persistence** — Documents are saved locally and reloaded on restart
+- **Metadata** — Chunk index and document name shown in sources
+- **OWASP GenAI loader** — One-click load of resource titles/descriptions
+
+## Run
 
 ```bash
 pip install openai python-dotenv streamlit pypdf requests beautifulsoup4
 streamlit run streamlit_rag.py
 ```
 
-Then:
-1. Open the URL (usually http://localhost:8501)
-2. **Upload** PDF/TXT/Markdown files, **or**
-3. Click **“Load OWASP GenAI Resources”** in the sidebar to pull titles and descriptions from https://genai.owasp.org/resources
-4. Ask questions
+Create a `.env` file with your OpenAI key:
 
-## Terminal version (sample docs only)
-
-```bash
-python simple_rag.py
-```
-
-## Setup
-
-Create a `.env` file:
 ```
 OPENAI_API_KEY=sk-your-key-here
 ```
 
-## What it does
-
-- Upload real documents (PDF / TXT / Markdown)
-- One-click load of OWASP GenAI Security resources
-- Retrieves the most relevant pieces for your question
-- Generates a grounded answer with source references
-
-## Notes
-
-- The OWASP loader currently pulls titles + short descriptions from the resources page (full PDF content requires manual upload of the downloaded files).
-- Never commit your `.env` file.
+Documents are saved in the `rag_data/` folder so they persist between sessions.
