@@ -1,5 +1,5 @@
-# Simple RAG with Streamlit UI + File Upload
-# Requirements: pip install openai python-dotenv streamlit pypdf
+# Simple RAG with Streamlit UI + File Upload + OWASP GenAI Loader
+# Requirements: pip install openai python-dotenv streamlit pypdf requests beautifulsoup4
 
 import os
 import streamlit as st
@@ -7,7 +7,8 @@ from openai import OpenAI
 from dotenv import load_dotenv
 from typing import Tuple, List, Dict
 from pypdf import PdfReader
-import tempfile
+import requests
+from bs4 import BeautifulSoup
 
 load_dotenv()
 
@@ -21,7 +22,7 @@ st.set_page_config(
 )
 
 st.title("📚 Simple RAG Demo")
-st.caption("Retrieval-Augmented Generation using OpenAI — upload your own documents")
+st.caption("Retrieval-Augmented Generation using OpenAI — upload documents or load OWASP GenAI resources")
 
 # -----------------------------
 # Initialize OpenAI client
@@ -68,12 +69,49 @@ def load_uploaded_files(uploaded_files) -> List[Dict]:
     
     return documents
 
+def load_owasp_genai_resources() -> List[Dict]:
+    """Scrape titles and descriptions from the OWASP GenAI resources page."""
+    url = "https://genai.owasp.org/resources/"
+    try:
+        response = requests.get(url, timeout=15)
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        
+        documents = []
+        for heading in soup.find_all(["h3", "h4"]):
+            title = heading.get_text(strip=True)
+            if not title or len(title) < 10:
+                continue
+            
+            desc = ""
+            next_elem = heading.find_next_sibling()
+            if next_elem:
+                desc = next_elem.get_text(strip=True)[:1500]
+            
+            if title and (desc or "Top 10" in title or "Best Practices" in title or "Security" in title):
+                full_text = f"{title}\n\n{desc}" if desc else title
+                documents.append({
+                    "id": f"OWASP - {title[:80]}",
+                    "text": full_text
+                })
+        
+        seen = set()
+        unique_docs = []
+        for doc in documents:
+            if doc["id"] not in seen:
+                seen.add(doc["id"])
+                unique_docs.append(doc)
+        
+        return unique_docs[:25]
+    except Exception as e:
+        st.error(f"Failed to load OWASP resources: {e}")
+        return []
+
 # -----------------------------
 # Embedding & retrieval
 # -----------------------------
 @st.cache_data
 def get_embedding(text: str):
-    # Truncate very long texts for embedding (OpenAI limit)
     text = text[:8000]
     response = client.embeddings.create(
         model="text-embedding-3-small",
@@ -111,7 +149,7 @@ def generate_answer(question: str, doc_embeddings: List[Dict]) -> Tuple[str, Lis
     retrieved = retrieve(question, doc_embeddings)
     
     context = "\n\n".join([
-        f"[Source: {doc['id']}]\n{doc['text'][:2000].strip()}"  # Limit context length
+        f"[Source: {doc['id']}]\n{doc['text'][:2000].strip()}"
         for doc in retrieved
     ])
     
@@ -135,33 +173,44 @@ Answer (include source references):"""
     return answer, retrieved
 
 # -----------------------------
-# Sidebar: File upload
+# Sidebar
 # -----------------------------
-st.sidebar.header("Upload Documents")
+st.sidebar.header("Load Documents")
+
 uploaded_files = st.sidebar.file_uploader(
     "Upload PDF, TXT, or Markdown files",
     type=["pdf", "txt", "md", "markdown"],
     accept_multiple_files=True
 )
 
-# Load documents
-if "documents" not in st.session_state:
-    st.session_state.documents = []
-    st.session_state.doc_embeddings = []
+if st.sidebar.button("Load OWASP GenAI Resources"):
+    with st.spinner("Fetching OWASP GenAI resources..."):
+        owasp_docs = load_owasp_genai_resources()
+        if owasp_docs:
+            st.session_state.documents = owasp_docs
+            st.session_state.doc_embeddings = build_doc_embeddings(owasp_docs)
+            st.sidebar.success(f"Loaded {len(owasp_docs)} OWASP resources")
+            st.session_state.messages = []
 
 if uploaded_files:
-    with st.spinner("Processing documents..."):
+    with st.spinner("Processing uploaded documents..."):
         new_docs = load_uploaded_files(uploaded_files)
         if new_docs:
             st.session_state.documents = new_docs
             st.session_state.doc_embeddings = build_doc_embeddings(new_docs)
             st.sidebar.success(f"Loaded {len(new_docs)} document(s)")
+            st.session_state.messages = []
 
-# Show loaded docs
+if "documents" not in st.session_state:
+    st.session_state.documents = []
+    st.session_state.doc_embeddings = []
+
 if st.session_state.documents:
     st.sidebar.subheader("Loaded documents")
-    for doc in st.session_state.documents:
-        st.sidebar.caption(f"• {doc['id']} ({len(doc['text'])} chars)")
+    for doc in st.session_state.documents[:10]:
+        st.sidebar.caption(f"• {doc['id'][:60]}...")
+    if len(st.session_state.documents) > 10:
+        st.sidebar.caption(f"... and {len(st.session_state.documents) - 10} more")
 
 # -----------------------------
 # Chat UI
@@ -169,33 +218,27 @@ if st.session_state.documents:
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Display chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# Chat input
 if not st.session_state.doc_embeddings:
-    st.info("👈 Upload one or more documents in the sidebar to get started.")
+    st.info("👈 Upload documents or click **Load OWASP GenAI Resources** in the sidebar to get started.")
 else:
     if prompt := st.chat_input("Ask a question about your documents..."):
-        # Add user message
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
         
-        # Generate response
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
                 answer, sources = generate_answer(prompt, st.session_state.doc_embeddings)
                 st.markdown(answer)
                 
-                # Show sources
                 with st.expander("📄 Sources used"):
                     for src in sources:
                         st.markdown(f"**{src['id']}**")
                         preview = src["text"].strip()[:400]
                         st.caption(preview + ("..." if len(src["text"]) > 400 else ""))
         
-        # Save assistant message
         st.session_state.messages.append({"role": "assistant", "content": answer})
