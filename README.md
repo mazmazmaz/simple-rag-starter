@@ -2,47 +2,46 @@
 
 A minimal Retrieval-Augmented Generation (RAG) app using the OpenAI API.
 
-## Two ways to run it
+## Streamlit UI with File Upload (recommended)
 
-### 1. Terminal version
+```bash
+pip install openai python-dotenv streamlit pypdf
+streamlit run streamlit_rag.py
+```
+
+Then:
+1. Open the URL (usually http://localhost:8501)
+2. Upload PDF, TXT, or Markdown files in the sidebar
+3. Ask questions about your documents
+
+## Terminal version (sample docs only)
+
 ```bash
 python simple_rag.py
 ```
 
-### 2. Streamlit UI (recommended)
-```bash
-streamlit run streamlit_rag.py
-```
-Then open the URL shown in your terminal (usually http://localhost:8501).
-
 ## Setup
 
-1. Install dependencies:
-   ```bash
-   pip install openai python-dotenv streamlit
-   ```
-
-2. Create a `.env` file:
-   ```
-   OPENAI_API_KEY=sk-your-key-here
-   ```
-   (Copy from `.env.example` and fill in your key)
+Create a `.env` file:
+```
+OPENAI_API_KEY=sk-your-key-here
+```
 
 ## What it does
 
-- Embeds a small set of sample documents (RASP, prompt injection, RAG, Kubernetes)
-- Retrieves the most relevant chunks for your question using cosine similarity
-- Sends the retrieved context + question to GPT-4o-mini
-- Returns an answer with source references
+- Upload real documents (PDF / TXT / Markdown)
+- Embeds the content
+- Retrieves the most relevant pieces for your question
+- Generates a grounded answer with source references
 
-## Next steps (when you're ready)
+## Next improvements
 
-- Replace the sample documents with real files (PDFs, Markdown, etc.)
-- Add proper chunking for longer documents
-- Use a vector database (Chroma, FAISS, Pinecone, etc.)
-- Experiment with different embedding models or retrieval strategies
+- Better chunking for long documents
+- Vector database (Chroma / FAISS)
+- Support for more file types
+- Conversation memory
 
 ## Security notes
 
-- This starter trusts the documents completely. In production, think about document sanitization and indirect prompt injection.
-- API keys should never be committed to git.
+- This starter trusts the documents completely. In production, consider document sanitization and indirect prompt injection risks.
+- Never commit your `.env` file.
