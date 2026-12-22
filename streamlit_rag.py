@@ -5,6 +5,7 @@ import os
 import streamlit as st
 from openai import OpenAI
 from dotenv import load_dotenv
+from typing import Tuple, List
 
 load_dotenv()
 
@@ -112,7 +113,7 @@ def retrieve(query: str, top_k: int = 2):
     scored.sort(key=lambda x: x[0], reverse=True)
     return [item[1] for item in scored[:top_k]]
 
-def generate_answer(question: str) -> tuple[str, list]:
+def generate_answer(question: str) -> Tuple[str, List]:
     retrieved = retrieve(question)
     
     context = "\n\n".join([
