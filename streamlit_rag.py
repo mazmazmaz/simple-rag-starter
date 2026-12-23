@@ -78,23 +78,88 @@ def process_document(doc_id: str, text: str) -> List[Dict]:
 # -----------------------------
 # Loaders
 # -----------------------------
-def extract_text_from_pdf(file) -> str:
-    reader = PdfReader(file)
-    return "\n".join(page.extract_text() or "" for page in reader.pages)
+def extract_relevant_fields(event: Dict) -> str:
+    """Extract key fields from a RASP JSON event based on category."""
+    category = event.get("category", "Unknown")
+    report = event.get("report", {})
+    
+    lines = [
+        f"Category: {category}",
+        f"Severity: {event.get('severity', 'N/A')}",
+        f"Mode: {event.get('mode', 'N/A')}",
+        f"Action: {event.get('action', 'N/A')}",
+        f"Timestamp: {event.get('timestamp', 'N/A')}",
+        f"App: {event.get('app', 'N/A')}"
+    ]
+    
+    # Category-specific fields
+    if category == "Path Traversal":
+        lines.append(f"Path: {report.get('path', 'N/A')}")
+        lines.append(f"Access Type: {report.get('access_type', 'N/A')}")
+    elif category in ["HTML Injection", "JSON Injection", "XSS", "Content Injection"]:
+        lines.append(f"Input: {report.get('input', 'N/A')}")
+        lines.append(f"Output: {report.get('output', 'N/A')}")
+    elif category == "Command Injection":
+        lines.append(f"Command: {report.get('command', 'N/A')}")
+    elif category == "SQL Injection":
+        lines.append(f"Query: {report.get('query', report.get('sql', 'N/A'))}")
+    else:
+        # Generic fallback — include a few common fields
+        for key in ["path", "input", "output", "command", "query", "uri_path", "url"]:
+            if key in report:
+                lines.append(f"{key.capitalize()}: {report[key]}")
+    
+    # Always include URI if present
+    if "uri_path" in event:
+        lines.append(f"URI Path: {event['uri_path']}")
+    
+    return "\n".join(lines)
+
+def load_rasp_json(file) -> List[Dict]:
+    """Parse RASP JSON log (newline-delimited JSON) and extract relevant fields."""
+    content = file.read().decode("utf-8")
+    chunks = []
+    for i, line in enumerate(content.strip().split("\n")):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            event = json.loads(line)
+            text = extract_relevant_fields(event)
+            category = event.get("category", "Unknown")
+            chunks.append({
+                "id": f"{file.name} [{category} #{i+1}]",
+                "doc_id": file.name,
+                "chunk_index": i + 1,
+                "text": text,
+                "uploaded_at": datetime.now().isoformat(),
+                "category": category
+            })
+        except json.JSONDecodeError:
+            continue
+    return chunks
 
 def load_uploaded_files(uploaded_files) -> List[Dict]:
     all_chunks = []
     for uploaded_file in uploaded_files:
-        name = uploaded_file.name
-        if name.lower().endswith(".pdf"):
+        name = uploaded_file.name.lower()
+        if name.endswith(".pdf"):
             text = extract_text_from_pdf(uploaded_file)
-        elif name.lower().endswith((".txt", ".md", ".markdown")):
+            if text.strip():
+                all_chunks.extend(process_document(uploaded_file.name, text))
+        elif name.endswith((".txt", ".md", ".markdown")):
             text = uploaded_file.read().decode("utf-8")
+            if text.strip():
+                all_chunks.extend(process_document(uploaded_file.name, text))
+        elif name.endswith(".json"):
+            all_chunks.extend(load_rasp_json(uploaded_file))
         else:
             continue
-        if text.strip():
-            all_chunks.extend(process_document(name, text))
     return all_chunks
+
+def extract_text_from_pdf(file) -> str:
+    reader = PdfReader(file)
+    return "\n".join(page.extract_text() or "" for page in reader.pages)
 
 def load_owasp_genai_resources() -> List[Dict]:
     url = "https://genai.owasp.org/resources/"
@@ -138,6 +203,7 @@ def hybrid_retrieve(query: str, chunks: List[Dict], top_k: int = 5) -> List[Dict
     query_lower = query.lower()
     for c in chunks:
         vec_score = cosine_similarity(q_emb, get_embedding(c["text"]))
+        # Simple keyword boost
         kw_score = 1.0 if any(word in c["text"].lower() for word in query_lower.split() if len(word) > 3) else 0.0
         final = vec_score + (0.3 * kw_score)
         scored.append((final, c))
@@ -172,7 +238,7 @@ def generate_answer(question: str, chunks: List[Dict], history: List[Dict]) -> T
     ])
     
     messages = [{"role": "system", "content": "You are a helpful reference assistant. Answer using only the provided context. Cite sources. If you don't know, say so."}]
-    for msg in history[-6:]:
+    for msg in history[-6:]:  # last 3 turns
         messages.append(msg)
     messages.append({"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}"})
     
@@ -203,7 +269,11 @@ if "selected_docs" not in st.session_state:
 # -----------------------------
 st.sidebar.header("Documents")
 
-uploaded = st.sidebar.file_uploader("Upload files", type=["pdf", "txt", "md"], accept_multiple_files=True)
+uploaded = st.sidebar.file_uploader(
+    "Upload files (PDF, TXT, MD, or RASP JSON logs)",
+    type=["pdf", "txt", "md", "json"],
+    accept_multiple_files=True
+)
 if uploaded:
     with st.spinner("Processing..."):
         new_chunks = load_uploaded_files(uploaded)
@@ -223,6 +293,7 @@ if st.sidebar.button("Clear all documents"):
     save_documents([])
     st.rerun()
 
+# Document filter
 if st.session_state.chunks:
     doc_ids = sorted(set(c["doc_id"] for c in st.session_state.chunks))
     st.session_state.selected_docs = st.sidebar.multiselect(
@@ -275,6 +346,7 @@ else:
                             st.markdown(f"**{s['id']}**")
                             st.caption(s["text"][:500] + "...")
                 
+                # Export button
                 if st.button("Export this answer"):
                     export = f"# Answer\n\n{answer}\n\n## Sources\n"
                     for s in sources:
